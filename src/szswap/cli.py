@@ -81,6 +81,7 @@ def _cmd_use(args: argparse.Namespace) -> int:
     print(f"  Base URL:  {provider.base_url}")
     print(f"  Auth:      {provider.auth_mode} via {provider.auth_env} [{_format_env_badge(provider.auth_env)}]")
     print(f"  Overrides: {len(provider.model_overrides)}")
+    print(f"  Permission:{' (inherit)' if not provider.permission_mode else ' ' + provider.permission_mode}")
     print(f"  Updated:   {settings_path}")
     return 0
 
@@ -176,6 +177,7 @@ def _cmd_providers() -> int:
         print(f"{p.id} ({p.display_name})")
         print(f"  Base URL:      {p.base_url}")
         print(f"  Auth:          {p.auth_mode} via {p.auth_env} [{badge}]")
+        print(f"  Permission:    {p.permission_mode or '(inherit)'}")
         print(f"  Cached Models: {len(p.cached_models)}")
         if p.model_overrides:
             print("  Model Overrides:")

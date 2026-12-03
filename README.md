@@ -104,6 +104,43 @@ npm pack                     # szswap-<version>.tgz for the npm/bun wrapper
 | `szswap key set\|clear <provider>` | Store (prompted) or remove an API key in `~/.szswap/secrets.json` |
 | `szswap providers` | List configured providers and model overrides |
 
+## Mapping: per-launch vs global
+
+The model mapping behaves differently depending on how Claude Code is started:
+
+| How you start it | Where the provider + mapping live | Scope |
+| --- | --- | --- |
+| `szswap run <provider>` / TUI **Launch** | private `CLAUDE_CONFIG_DIR` under `~/.szswap/profiles/<id>` | that process only |
+| `szswap use <provider>` / TUI **Hot-Swap** | `~/.claude/settings.json` | every `claude` invocation afterwards |
+
+So if you start `claude` yourself in a terminal, a provider you only launched
+through szswap will **not** be applied. Run Hot-Swap once instead:
+
+```bash
+szswap use seiz
+claude --permission-mode bypassPermissions   # uses szswap's provider + mapping
+szswap use off                               # restore what you had before
+```
+
+## Permission mode
+
+Set it per provider (editor → **Permission Mode**, or `permission_mode` in
+`config.toml`) so you don't retype flags:
+
+| Field value | `szswap run` / Launch | `szswap use` / Hot-Swap |
+| --- | --- | --- |
+| `inherit` (blank) | nothing added | leaves `permissions` untouched |
+| `default`, `acceptEdits`, `plan`, `bypassPermissions` | appends `--permission-mode <mode>` | writes `permissions.defaultMode` and restores the previous value on `use off` |
+
+Ad-hoc, without changing config:
+
+```bash
+szswap run seiz --permission-mode bypassPermissions
+```
+
+`bypassPermissions` disables prompts for every `claude` session while Hot-Swap
+is on; the confirmation dialog calls that out before applying it.
+
 ## Configuration
 
 Configuration is stored in `~/.szswap/config.toml` (override directory with `SZSWAP_HOME`; override Claude Code config directory with `SZSWAP_CLAUDE_DIR`).
@@ -139,6 +176,7 @@ auth_mode = "bearer" # "bearer" or "x-api-key"
 auth_env = "MY_GATEWAY_API_KEY"
 models_endpoint = "/v1/models"
 default_model = ""
+permission_mode = "" # "", "default", "acceptEdits", "plan", "bypassPermissions"
 cached_models = []
 
 [providers.mygw.model_overrides]

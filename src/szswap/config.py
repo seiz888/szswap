@@ -22,6 +22,23 @@ class ConfigError(ValueError):
 
 AUTH_MODES: tuple[str, ...] = ("bearer", "x-api-key")
 
+PERMISSION_MODES: tuple[str, ...] = ("default", "acceptEdits", "plan", "bypassPermissions")
+_PERMISSION_MODE_ALIASES: dict[str, str] = {
+    "": "",
+    "inherit": "",
+    "none": "",
+    "off": "",
+    "default": "default",
+    "acceptedits": "acceptEdits",
+    "accept-edits": "acceptEdits",
+    "accept_edits": "acceptEdits",
+    "plan": "plan",
+    "bypasspermissions": "bypassPermissions",
+    "bypass-permissions": "bypassPermissions",
+    "bypass_permissions": "bypassPermissions",
+    "bypass": "bypassPermissions",
+}
+
 _PROVIDER_ID_RE = re.compile(r"^[a-z0-9][a-z0-9_-]{0,47}$")
 _ENV_VAR_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_]*$")
 _SECRET_PREFIXES: tuple[str, ...] = (
@@ -97,6 +114,17 @@ def _validate_auth_mode(mode: str) -> str:
     return mode
 
 
+def validate_permission_mode(mode: str) -> str:
+    """Normalize a Claude Code permission mode; '' means inherit the global setting."""
+    key = (mode or "").strip().lower()
+    if key not in _PERMISSION_MODE_ALIASES:
+        raise ConfigError(
+            "Permission mode must be one of: inherit, default, acceptEdits, plan, "
+            "bypassPermissions."
+        )
+    return _PERMISSION_MODE_ALIASES[key]
+
+
 @dataclass
 class ProviderConfig:
     """Configuration for a single third-party or proxy Claude provider."""
@@ -108,6 +136,7 @@ class ProviderConfig:
     auth_env: str = ""
     models_endpoint: str = "/v1/models"
     default_model: str = ""
+    permission_mode: str = ""
     model_overrides: dict[str, str] = field(default_factory=dict)
     cached_models: list[str] = field(default_factory=list)
 
@@ -120,6 +149,7 @@ class ProviderConfig:
             self.auth_env = validate_env_var_name(self.auth_env)
         self.models_endpoint = (self.models_endpoint or "").strip() or "/v1/models"
         self.default_model = (self.default_model or "").strip()
+        self.permission_mode = validate_permission_mode(self.permission_mode)
 
         cleaned_overrides: dict[str, str] = {}
         for k, v in (self.model_overrides or {}).items():
@@ -344,6 +374,7 @@ def _provider_from_dict(pid: str, raw: dict[str, Any]) -> ProviderConfig:
         auth_env=str(raw.get("auth_env") or ""),
         models_endpoint=str(raw.get("models_endpoint") or "/v1/models"),
         default_model=str(raw.get("default_model") or ""),
+        permission_mode=str(raw.get("permission_mode") or ""),
         model_overrides=dict(raw.get("model_overrides") or {}),
         cached_models=list(raw.get("cached_models") or []),
     )
@@ -358,6 +389,7 @@ def _provider_to_dict(provider: ProviderConfig) -> dict[str, Any]:
         "auth_env": provider.auth_env,
         "models_endpoint": provider.models_endpoint,
         "default_model": provider.default_model,
+        "permission_mode": provider.permission_mode,
         "model_overrides": dict(provider.model_overrides),
         "cached_models": list(provider.cached_models),
     }

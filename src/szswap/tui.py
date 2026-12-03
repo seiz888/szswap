@@ -63,6 +63,14 @@ AUTH_MODE_OPTIONS: list[tuple[str, str]] = [
     ("x-api-key (ANTHROPIC_API_KEY)", "x-api-key"),
 ]
 
+PERMISSION_MODE_OPTIONS: list[tuple[str, str]] = [
+    ("Inherit (from Claude settings)", "inherit"),
+    ("default", "default"),
+    ("acceptEdits", "acceptEdits"),
+    ("plan", "plan"),
+    ("bypassPermissions", "bypassPermissions"),
+]
+
 SZSWAP_THEME = Theme(
     name="szswap",
     primary="#60A5FA",
@@ -363,7 +371,15 @@ class ConfirmHotSwapModal(ModalScreen[str | None]):
                     f"[#64748B]Target   [/] [bold #F8FAFC]{escape(self._provider.id)}[/] "
                     f"[#94A3B8]({escape(self._provider.display_name)})[/]\n"
                     f"[#64748B]Base URL [/] [#38BDF8]{escape(self._provider.base_url)}[/]\n"
-                    f"[#64748B]Overrides[/] [#A78BFA]{len(self._provider.model_overrides)} mapped[/]"
+                    f"[#64748B]Overrides[/] [#A78BFA]{len(self._provider.model_overrides)} mapped[/]\n"
+                    f"[#64748B]Perms    [/] "
+                    + (
+                        "[#FBBF24]bypassPermissions for every claude session[/]"
+                        if self._provider.permission_mode == "bypassPermissions"
+                        else "[#CBD5E1]"
+                        + escape(self._provider.permission_mode or "inherit")
+                        + "[/]"
+                    )
                 ),
                 id="hotswap-body",
                 markup=True,
@@ -1071,6 +1087,13 @@ class ProviderEditorScreen(Screen[ProviderConfig | None]):
                         placeholder="claude-opus-5-5",
                         id="inp-default-model",
                     )
+                    yield Label("Permission Mode", classes="field-label")
+                    yield Select(
+                        options=PERMISSION_MODE_OPTIONS,
+                        value=(p.permission_mode if p and p.permission_mode else "inherit"),
+                        allow_blank=False,
+                        id="sel-permission-mode",
+                    )
                 with Horizontal(id="fetch-row"):
                     yield Button("Fetch Models", id="btn-fetch-models", classes="chip", compact=True)
                     yield Static(
@@ -1126,6 +1149,7 @@ class ProviderEditorScreen(Screen[ProviderConfig | None]):
             self.query_one("#inp-api-key", Input),
             self.query_one("#inp-models-ep", Input),
             self.query_one("#inp-default-model", Input),
+            self.query_one("#sel-permission-mode", Select),
             self.query_one("#btn-fetch-models", Button),
         ]
 
@@ -1450,6 +1474,8 @@ class ProviderEditorScreen(Screen[ProviderConfig | None]):
                 raise ConfigError("Enter an env var name or paste an API key.")
             models_ep = self.query_one("#inp-models-ep", Input).value.strip() or "/v1/models"
             default_model = self.query_one("#inp-default-model", Input).value.strip()
+            selected_mode = str(self.query_one("#sel-permission-mode", Select).value)
+            permission_mode = "" if selected_mode == "inherit" else selected_mode
         except ConfigError as exc:
             err_lbl.update(str(exc))
             self.notify(str(exc), severity="error")
@@ -1492,6 +1518,7 @@ class ProviderEditorScreen(Screen[ProviderConfig | None]):
             auth_env=auth_env,
             models_endpoint=models_ep,
             default_model=default_model,
+            permission_mode=permission_mode,
             model_overrides=clean_overrides,
             cached_models=list(self._cached_models),
         )
@@ -1908,6 +1935,12 @@ class SzSwapApp(App[LaunchRequest | None]):
                     f"[#64748B]Models   [/] [#CBD5E1]{escape(provider.models_endpoint)}[/]  "
                     f"[#334155]·[/]  [#94A3B8]{len(provider.cached_models)} cached[/]",
                     f"[#64748B]Default  [/] {default_model}",
+                    f"[#64748B]Perms    [/] "
+                    + (
+                        f"[#A78BFA]{escape(provider.permission_mode)}[/]"
+                        if provider.permission_mode
+                        else "[#64748B](inherit from Claude settings)[/]"
+                    ),
                 ]
             )
         )

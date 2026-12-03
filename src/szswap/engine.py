@@ -324,8 +324,8 @@ def _resolve_claude_executable() -> str:
     raise EngineError("Could not locate 'claude' executable on PATH.")
 
 
-def _has_model_arg(args: list[str]) -> bool:
-    return any(arg == "--model" or arg.startswith("--model=") for arg in args)
+def _has_cli_flag(args: list[str], flag: str) -> bool:
+    return any(arg == flag or arg.startswith(f"{flag}=") for arg in args)
 
 
 def build_launch_spec(
@@ -369,8 +369,12 @@ def build_launch_spec(
     claude_bin = _resolve_claude_executable()
     extra_args = list(claude_args) if claude_args else []
     command = [claude_bin]
-    if provider.default_model and not _has_model_arg(extra_args):
+    if provider.default_model and not _has_cli_flag(extra_args, "--model"):
         command.extend(["--model", provider.default_model])
+    # A per-provider permission mode runs the isolated session in that mode
+    # without the user having to retype flags in a separate terminal.
+    if provider.permission_mode and not _has_cli_flag(extra_args, "--permission-mode"):
+        command.extend(["--permission-mode", provider.permission_mode])
     command.extend(extra_args)
 
     launch_cwd = cwd if cwd is not None else Path.cwd()
@@ -450,10 +454,15 @@ def _snapshot_settings(settings: dict[str, Any]) -> dict[str, Any]:
         saved_env[key] = env_dict.get(key) if key in env_dict else None
 
     raw_overrides = settings.get("modelOverrides")
+    raw_permissions = settings.get("permissions")
+    permissions = raw_permissions if isinstance(raw_permissions, dict) else {}
+    saved_mode = permissions.get("defaultMode")
     return {
         "saved_env": saved_env,
         "saved_has_model_overrides": "modelOverrides" in settings,
         "saved_model_overrides": raw_overrides if isinstance(raw_overrides, dict) else {},
+        "saved_has_permissions": "permissions" in settings,
+        "saved_permissions_default_mode": saved_mode if isinstance(saved_mode, str) else None,
     }
 
 
@@ -507,6 +516,14 @@ def apply_hotswap(
         settings["modelOverrides"] = dict(provider.model_overrides)
     else:
         settings.pop("modelOverrides", None)
+
+    if provider.permission_mode:
+        raw_permissions = settings.get("permissions")
+        permissions: dict[str, Any] = (
+            dict(raw_permissions) if isinstance(raw_permissions, dict) else {}
+        )
+        permissions["defaultMode"] = provider.permission_mode
+        settings["permissions"] = permissions
 
     try:
         written = _write_json_atomic(settings_path, settings)
@@ -566,6 +583,20 @@ def restore_anthropic(
             )
         else:
             settings.pop("modelOverrides", None)
+
+        raw_permissions = settings.get("permissions")
+        permissions: dict[str, Any] = (
+            dict(raw_permissions) if isinstance(raw_permissions, dict) else {}
+        )
+        saved_mode = entry.get("saved_permissions_default_mode")
+        if saved_mode is None:
+            permissions.pop("defaultMode", None)
+        else:
+            permissions["defaultMode"] = saved_mode
+        if permissions:
+            settings["permissions"] = permissions
+        else:
+            settings.pop("permissions", None)
     else:
         # Legacy install (no snapshot): fall back to clearing managed keys only.
         for key in MANAGED_ENV_KEYS:
